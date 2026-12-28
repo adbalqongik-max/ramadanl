@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ممشى رمضان: الخباز والسمبوسة</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #070e1f; font-family: system-ui, -apple-system, sans-serif;
+      color: #fff; touch-action: none;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #hud {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      z-index: 4; pointer-events: none;
+    }
+    .pill {
+      background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(255,255,255,0.18);
+      padding: 8px 12px; border-radius: 999px; font-weight: 800; font-size: 14px;
+    }
+    #muteBtn {
+      pointer-events: auto; background: rgba(15, 23, 42, 0.9); color: #fbbf24;
+      border: 1px solid rgba(251,191,36,0.45); padding: 8px 12px; border-radius: 999px;
+      font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    #controls {
+      position: fixed; bottom: 18px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      z-index: 4; pointer-events: none;
+    }
+    .pad { display: flex; gap: 14px; pointer-events: auto; }
+    .circle-btn {
+      width: 68px; height: 68px; border-radius: 50%;
+      border: 2px solid rgba(251,191,36,0.65);
+      background: rgba(15, 23, 42, 0.82); color: #fff;
+      font-size: 26px; font-weight: 900;
+      display: grid; place-items: center; cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .circle-btn:active, .circle-btn.active {
+      transform: scale(0.93); background: #f59e0b; color: #0f172a;
+    }
+    #jumpBtn { width: 76px; height: 76px; background: rgba(217, 119, 6, 0.9); border-color: #fde68a; }
+    #overlay {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      justify-content: center; align-items: center; text-align: center;
+      padding: 24px; background: rgba(7, 14, 31, 0.84); z-index: 6;
+    }
+    #overlay h1 { margin: 0 0 10px; font-size: 27px; color: #fbbf24; }
+    #overlay p { margin: 0 0 20px; max-width: 390px; line-height: 1.7; color: #e2e8f0; }
+    #startBtn {
+      border: 0; border-radius: 16px; padding: 14px 34px; font-size: 18px;
+      font-weight: 900; background: #f59e0b; color: #0f172a; cursor: pointer;
+    }
+    #banner {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(245, 158, 11, 0.95); color: #0f172a; font-weight: 900;
+      padding: 6px 16px; border-radius: 999px; font-size: 14px;
+      opacity: 0; transition: opacity 0.25s ease; z-index: 5; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="pill" id="scoreEl">النقاط: 0</div>
+    <button id="muteBtn" type="button">🔊 الصوت</button>
+    <div class="pill" id="distEl">المسافة: 0م</div>
+  </div>
+  <div id="banner">وصلت للمسجد! +25</div>
+
+  <div id="overlay">
+    <h1>ممشى رمضان: الخباز والسمبوسة</h1>
+    <p>امشِ في الشارع الطويل، مرّ على الخباز والسمبوسة والمسجد وملعب الكورة، وتفادَ القنابل.</p>
+    <button id="startBtn" type="button">ابدأ المشي</button>
+  </div>
+
+  <div id="controls">
+    <div class="pad">
+      <button class="circle-btn" id="leftBtn" type="button" aria-label="يسار">←</button>
+      <button class="circle-btn" id="rightBtn" type="button" aria-label="يمين">→</button>
+    </div>
+    <div class="pad">
+      <button class="circle-btn" id="jumpBtn" type="button" aria-label="قفز">↑</button>
+    </div>
+  </div>
+
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('scoreEl');
+    const distEl = document.getElementById('distEl');
+    const banner = document.getElementById('banner');
+    const overlay = document.getElementById('overlay');
+    const startBtn = document.getElementById('startBtn');
+    const muteBtn = document.getElementById('muteBtn');
+
+    let muted = false, audioCtx = null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    function unlockAudio() {
+      if (!AudioCtx) return;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    function tone(freq, dur, type = 'sine', peak = 0.14, delay = 0) {
+      if (muted || !audioCtx) return;
+      const t0 = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t0); osc.stop(t0 + dur + 0.02);
+    }
+    const sfx = {
+      step() { tone(240, 0.04, 'triangle', 0.05); },
+      jump() { tone(360, 0.12, 'sine', 0.13); tone(540, 0.1, 'sine', 0.1, 0.05); },
+      collect() { tone(660, 0.09, 'triangle', 0.15); tone(880, 0.12, 'triangle', 0.14, 0.06); },
+      landmark() { tone(523, 0.1, 'sine', 0.15, 0); tone(659, 0.1, 'sine', 0.15, 0.08); tone(784, 0.18, 'sine', 0.16, 0.16); },
+      bomb() { tone(180, 0.18, 'sawtooth', 0.2); tone(95, 0.24, 'square', 0.18, 0.08); }
+    };
+    muteBtn.addEventListener('click', () => {
+      unlockAudio(); muted = !muted;
+      muteBtn.textContent = muted ? '🔇 مكتوم' : '🔊 الصوت';
+    });
+
+    let w = 0, h = 0, dpr = 1, groundY = 0;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth; h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      groundY = h - 122;
+    }
+    window.addEventListener('resize', resize); resize();
+
+    const input = { left: false, right: false };
+    function bindHold(id, key) {
+      const el = document.getElementById(id);
+      const on = (e) => { e.preventDefault(); unlockAudio(); input[key] = true; el.classList.add('active'); };
+      const off = () => { input[key] = false; el.classList.remove('active'); };
+      el.addEventListener('pointerdown', on);
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, off));
+    }
+    bindHold('leftBtn', 'left');
+    bindHold('rightBtn', 'right');
+    document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => {
+      e.preventDefault(); unlockAudio();
+      if (running && player.grounded) { player.vy = -520; player.grounded = false; sfx.jump(); }
+    });
+
+    let running = false, scrollX = 0, score = 0, stepTimer = 0, lastTime = 0, bannerTimeout = null;
+    const player = { x: 90, y: 0, vy: 0, grounded: true, facing: 1, anim: 0 };
+
+    const landmarks = [
+      { offset: 420, label: 'الخبّاز', icon: '🥖', pts: 15, color: '#b45309' },
+      { offset: 1050, label: 'المسجد', icon: '🕌', pts: 25, color: '#0f766e' },
+      { offset: 1720, label: 'ملعب الكورة', icon: '⚽', pts: 20, color: '#15803d' }
+    ];
+    const visited = new Set();
+    let pickups = [];
+
+    function seedPickups() {
+      pickups = [];
+      for (let x = 220; x < 3400; x += 155) {
+        const r = Math.random();
+        const kind = r < 0.48 ? 'samosa' : (r < 0.8 ? 'lantern' : 'bomb');
+        pickups.push({
+          x, y: groundY - (kind === 'bomb' ? 24 : (Math.random() > 0.45 ? 28 : 95)),
+          kind, taken: false
+        });
+      }
+    }
+
+    function showBanner(text) {
+      banner.textContent = text;
+      banner.style.opacity = '1';
+      clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => { banner.style.opacity = '0'; }, 1800);
+    }
+
+    function startGame() {
+      unlockAudio();
+      running = true; scrollX = 0; score = 0; visited.clear();
+      player.x = Math.min(130, w * 0.25); player.y = groundY; player.vy = 0; player.grounded = true;
+      seedPickups();
+      scoreEl.textContent = 'النقاط: 0';
+      distEl.textContent = 'المسافة: 0م';
+      overlay.style.display = 'none';
+      sfx.landmark();
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    }
+    startBtn.addEventListener('click', startGame);
+
+    function drawStreet(now) {
+      const grad = ctx.createLinearGradient(0, 0, 0, groundY);
+      grad.addColorStop(0, '#070e1f'); grad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, groundY);
+
+      const spacing = 130;
+      const startIdx = Math.floor(scrollX / spacing) - 1;
+      for (let i = startIdx; i < startIdx + Math.ceil(w / spacing) + 3; i++) {
+        const sx = i * spacing - scrollX;
+        ctx.strokeStyle = 'rgba(251,191,36,0.35)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, 54); ctx.stroke();
+        const sway = Math.sin(now * 0.003 + i) * 4;
+        ctx.font = '26px system-ui, apple color emoji';
+        ctx.textAlign = 'center';
+        ctx.fillText('🏮', sx + sway, 68);
+      }
+
+      const cycle = 2200;
+      for (const lm of landmarks) {
+        const base = Math.floor((scrollX + w) / cycle);
+        for (let c = base - 1; c <= base + 1; c++) {
+          const lx = c * cycle + lm.offset - scrollX;
+          if (lx < -180 || lx > w + 180) continue;
+          ctx.fillStyle = lm.color;
+          ctx.beginPath(); ctx.roundRect(lx - 68, groundY - 92, 136, 92, 12); ctx.fill();
+          ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 14px system-ui';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${lm.icon} ${lm.label}`, lx, groundY - 56);
+
+          const key = `${c}-${lm.label}`;
+          if (!visited.has(key) && Math.abs((player.x + scrollX) - (c * cycle + lm.offset)) < 58) {
+            visited.add(key);
+            score += lm.pts;
+            scoreEl.textContent = `النقاط: ${score}`;
+            sfx.landmark();
+            showBanner(`مررت على ${lm.label}! +${lm.pts}`);
+          }
+        }
+      }
+
+      ctx.fillStyle = '#334155'; ctx.fillRect(0, groundY, w, h - groundY);
+      ctx.fillStyle = '#fbbf24';
+      const dashW = 46, gap = 36;
+      const offset = -(scrollX % (dashW + gap));
+      for (let x = offset; x < w + dashW; x += dashW + gap) {
+        ctx.fillRect(x, groundY + 26, dashW, 6);
+      }
+    }
+
+    function loop(now) {
+      if (!running) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      let moveDir = 0;
+      if (input.right) moveDir += 1;
+      if (input.left) moveDir -= 1;
+
+      if (moveDir !== 0) {
+        player.facing = moveDir;
+        player.anim += dt * 11;
+        stepTimer += dt;
+        if (stepTimer > 0.32 && player.grounded) { stepTimer = 0; sfx.step(); }
+        if (moveDir > 0) {
+          scrollX += 210 * dt;
+        } else {
+          scrollX = Math.max(0, scrollX - 160 * dt);
+        }
+      }
+
+      player.vy += 1350 * dt;
+      player.y += player.vy * dt;
+      if (player.y >= groundY) { player.y = groundY; player.vy = 0; player.grounded = true; }
+
+      drawStreet(now);
+
+      for (const p of pickups) {
+        if (p.taken) continue;
+        const sx = p.x - scrollX;
+        if (sx < -40 || sx > w + 40) continue;
+        const glyph = p.kind === 'samosa' ? '🥟' : (p.kind === 'lantern' ? '🏮' : '💣');
+        ctx.font = '30px system-ui, apple color emoji';
+        ctx.textAlign = 'center';
+        ctx.fillText(glyph, sx, p.y);
+
+        if (Math.hypot(sx - player.x, p.y - (player.y - 28)) < 38) {
+          p.taken = true;
+          if (p.kind === 'samosa') { score += 15; sfx.collect(); showBanner('سمبوسة حارة! +15'); }
+          else if (p.kind === 'lantern') { score += 10; sfx.collect(); }
+          else { score = Math.max(0, score - 15); sfx.bomb(); showBanner('انتبه للقنبلة! -15'); }
+          scoreEl.textContent = `النقاط: ${score}`;
+        }
+      }
+
+      const bob = player.grounded && moveDir !== 0 ? Math.abs(Math.sin(player.anim)) * 6 : 0;
+      ctx.save();
+      ctx.translate(player.x, player.y - bob);
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath(); ctx.roundRect(-14, -44, 28, 30, 8); ctx.fill();
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath(); ctx.arc(0, -56, 12, 0, Math.PI * 2); ctx.fill();
+      const legSwing = player.grounded && moveDir !== 0 ? Math.sin(player.anim) * 9 : 0;
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-6, -14); ctx.lineTo(-6 + legSwing, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(6, -14); ctx.lineTo(6 - legSwing, 0); ctx.stroke();
+      ctx.restore();
+
+      distEl.textContent = `المسافة: ${Math.floor(scrollX / 12)}م`;
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
